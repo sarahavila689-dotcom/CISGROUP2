@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Warehouse Navigator</title>
+<style>
+:root {font: 16px system-ui,sans-serif; color:#14243a; background:#f1f4f8; color-scheme:light}
+* {box-sizing:border-box}
+body {margin:0}
+header {background:#14243a; color:white; border-bottom:4px solid #d32c3b}
+header div, main {max-width:1340px; margin:auto; padding:24px clamp(14px,3vw,36px)}
+h1,h2,p {margin:0}
+h1 {font-size:clamp(1.4rem,4vw,2rem)}
+header p {margin-top:4px; color:#d5deea}
+main {display:grid; gap:20px; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:start}
+section {background:white; border:1px solid #d9e1eb; border-radius:16px; padding:20px; box-shadow:0 3px 12px #14243a08}
+h2 {font-size:1.2rem; margin-bottom:12px}
+.controls {display:grid; grid-template-columns:1fr auto; gap:10px}
+label {display:grid; gap:5px; min-width:0; font-weight:650; font-size:.88rem}
+input,select,button {font:inherit}
+input,select {width:100%; color:inherit; background:white; border:1px solid #98a9bd; border-radius:8px; padding:9px}
+button {cursor:pointer;color:#07558a}
+button:focus-visible,input:focus-visible,select:focus-visible {outline:3px solid #db4653; outline-offset:2px}
+#result-count,#selection {color:#475971; margin:12px 0; font-size:.9rem}
+.table-wrap {max-height:500px; overflow:auto; border:1px solid #e0e7ef; border-radius:8px}
+table {border-collapse:collapse; width:100%; text-align:left; font-size:.88rem}
+th,td {padding:9px 7px; border-bottom:1px solid #e7edf4}
+th {background:#eaf0f7; position:sticky; top:0; white-space:nowrap}
+td button {text-align:left; background:none; border:0; padding:3px 0; font-weight:700; text-decoration:underline; text-underline-offset:3px}
+tbody tr:last-child td {border-bottom:0}
+.selected {background:#eef6fd}
+.stock {white-space:nowrap}
+.empty {color:#9e2032}
+.map-top {display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px}
+.map-top h2 {margin:0}
+#route {background:#b82233; border:0; border-radius:8px; padding:9px 13px; color:white; font-weight:700}
+#route:disabled {background:#e8edf4; color:#4e6179; cursor:default}
+svg {display:block; width:100%; height:auto; max-height:580px; background:#f5f0e8; border-radius:10px}
+svg text {font-family:system-ui,sans-serif}
+[hidden] {display:none!important}
+@media(max-width:740px) {main {grid-template-columns:1fr} section {padding:15px} .table-wrap {max-height:300px}}
+@media(max-width:380px) {.controls {grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><div><h1>Smart Warehouse Navigator</h1><p>Costco project demo · Sample inventory and aisle layout</p></div></header>
+<main>
+<section aria-labelledby="inventory-heading">
+  <h2 id="inventory-heading">Inventory</h2>
+  <div class="controls">
+    <label>Find a product<input id="search" type="search" placeholder="Name, SKU, brand, or aisle"></label>
+    <label>Warehouse<select id="warehouse"><option value="110">Issaquah #110</option><option value="001">Seattle #001</option></select></label>
+  </div>
+  <p id="result-count" aria-live="polite"></p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Product</th><th scope="col">Stock</th><th scope="col">Aisle</th><th scope="col">Bay</th></tr></thead>
+      <tbody id="results"></tbody>
+    </table>
+  </div>
+</section>
+<section aria-labelledby="map-heading">
+  <div class="map-top"><h2 id="map-heading">Warehouse map</h2><button id="route" type="button" disabled>Start route</button></div>
+  <p id="selection" aria-live="polite">Select a product to find it on the map.</p>
+  <svg viewBox="0 0 100 100" role="img" aria-labelledby="map-title">
+    <title id="map-title">Warehouse floor plan with the entrance and 24 numbered aisles</title>
+    <defs><pattern id="floor" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M4 0H0V4" fill="none" stroke="#e4dbcd" stroke-width=".2"/></pattern></defs>
+    <rect width="100" height="100" fill="url(#floor)"/>
+    <rect x="2" y="4" width="96" height="94" rx="1.5" fill="none" stroke="#26384f" stroke-width=".5"/>
+    <rect x="4" y="5.5" width="92" height="7" rx="1" fill="#dceae3"/>
+    <text x="50" y="10" text-anchor="middle" font-size="2.4" font-weight="700" fill="#235846">FRESH · DELI · BAKERY</text>
+    <g id="aisles"></g>
+    <rect x="6" y="83" width="88" height="6" rx="1" fill="#f1e1b7"/>
+    <text x="8" y="86.8" font-size="2" font-weight="700" fill="#40536c">MAIN CROSS AISLE</text>
+    <rect x="70" y="90" width="22" height="6" rx="1" fill="#e1e5eb"/>
+    <text x="81" y="93.8" text-anchor="middle" font-size="2" font-weight="700" fill="#40536c">CHECKOUT</text>
+    <text x="50" y="94" text-anchor="middle" font-size="2.15" font-weight="800" fill="#9d2030">ENTRANCE</text>
+    <g id="route-line" hidden>
+      <polyline fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <polyline fill="none" stroke="#b82233" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <circle cx="50" cy="96" r="1.25" fill="#07558a" stroke="#fff" stroke-width=".4"/>
+    <circle id="pin" r="1.65" fill="#b82233" stroke="white" stroke-width=".45" hidden/>
+  </svg>
+</section>
+</main>
+<script>
+const catalog = [
+  [
+    "Organic Extra Virgin Olive Oil",
+    "Kirkland Signature",
+    "Grocery",
+    18.99,
+    "2 L",
+    124,
+    "101"
+  ],
+  [
+    "Organic Peanut Butter",
+    "Kirkland Signature",
+    "Grocery",
+    12.99,
+    "2 × 28 oz",
+    86,
+    "102"
+  ],
+  [
+    "Basmati Rice",
+    "Royal",
+    "Grocery",
+    21.49,
+    "20 lb",
+    62,
+    "103"
+  ],
+  [
+    "Organic Chicken Stock",
+    "Kirkland Signature",
+    "Grocery",
+    11.99,
+    "6 × 32 oz",
+    143,
+    "104"
+  ],
+  [
+    "Albacore Solid White Tuna",
+    "Kirkland Signature",
+    "Grocery",
+    19.99,
+    "8 × 7 oz",
+    72,
+    "105"
+  ],
+  [
+    "Trail Mix",
+    "Kirkland Signature",
+    "Grocery",
+    16.99,
+    "4 lb",
+    98,
+    "106"
+  ],
+  [
+    "Rotisserie Chicken",
+    "Kirkland Signature",
+    "Fresh & Deli",
+    4.99,
+    "each",
+    32,
+    "107"
+  ],
+  [
+    "Organic Spring Mix",
+    "Earthbound Farm",
+    "Fresh & Deli",
+    5.49,
+    "1 lb",
+    8,
+    "108"
+  ],
+  [
+    "Atlantic Salmon Fillet",
+    "Kirkland Signature",
+    "Fresh & Deli",
+    29.99,
+    "approx. 3 lb",
+    24,
+    "109"
+  ],
+  [
+    "Butter Croissants",
+    "Kirkland Signature",
+    "Bakery",
+    5.99,
+    "12 ct",
+    46,
+    "110"
+  ],
+  [
+    "Chocolate Chunk Cookies",
+    "Kirkland Signature",
+    "Bakery",
+    9.99,
+    "24 ct",
+    0,
+    "111"
+  ],
+  [
+    "Artisan Rolls",
+    "Kirkland Signature",
+    "Bakery",
+    6.99,
+    "12 ct",
+    54,
+    "112"
+  ],
+  [
+    "Bath Tissue",
+    "Kirkland Signature",
+    "Household",
+    23.99,
+    "30 rolls",
+    212,
+    "201"
+  ],
+  [
+    "Paper Towels",
+    "Kirkland Signature",
+    "Household",
+    19.99,
+    "12 rolls",
+    168,
+    "202"
+  ],
+  [
+    "Ultra Clean Laundry Detergent",
+    "Kirkland Signature",
+    "Household",
+    19.49,
+    "146 loads",
+    7,
+    "203"
+  ],
+  [
+    "Platinum Dishwasher Pods",
+    "Cascade",
+    "Household",
+    24.99,
+    "92 ct",
+    93,
+    "204"
+  ],
+  [
+    "65-inch 4K QLED TV",
+    "Samsung",
+    "Electronics",
+    699.99,
+    "65 inch",
+    12,
+    "205"
+  ],
+  [
+    "AirPods Pro",
+    "Apple",
+    "Electronics",
+    189.99,
+    "2nd generation",
+    27,
+    "206"
+  ],
+  [
+    "Electric Toothbrush",
+    "Oral-B",
+    "Health & Beauty",
+    99.99,
+    "2 pack",
+    39,
+    "207"
+  ],
+  [
+    "Daily Multivitamin",
+    "Kirkland Signature",
+    "Health & Beauty",
+    15.99,
+    "500 tablets",
+    82,
+    "208"
+  ],
+  [
+    "Purified Drinking Water",
+    "Kirkland Signature",
+    "Beverages",
+    4.49,
+    "40 × 16.9 oz",
+    360,
+    "209"
+  ],
+  [
+    "Sparkling Water Variety Pack",
+    "LaCroix",
+    "Beverages",
+    10.99,
+    "24 × 12 oz",
+    114,
+    "210"
+  ],
+  [
+    "Colombian Supremo Coffee",
+    "Kirkland Signature",
+    "Beverages",
+    17.99,
+    "3 lb",
+    66,
+    "211"
+  ],
+  [
+    "Organic Almond Beverage",
+    "Kirkland Signature",
+    "Beverages",
+    11.49,
+    "6 × 32 oz",
+    91,
+    "212"
+  ]
+];
+const products = catalog.map(([name, brand, category, price, unit, count, aisle], index) => ({
+  name, brand, category, price, unit, count, aisle,
+  sku: String(100001 + index),
+  bay: String(index % 4 + 1).padStart(2, '0'),
+}));
+const search = document.querySelector('#search');
+const warehouse = document.querySelector('#warehouse');
+const results = document.querySelector('#results');
+const resultCount = document.querySelector('#result-count');
+const routeButton = document.querySelector('#route');
+const routeLine = document.querySelector('#route-line');
+const pin = document.querySelector('#pin');
+const selection = document.querySelector('#selection');
+const aisleLabels = new Map();
+let selected;
+let routeVisible = false;
+
+const aisleX = (aisle) => 15 + 7 * (Number(aisle) % 100 - 1);
+const aisleY = (aisle) => Number(aisle) < 200 ? 36 : 65;
+const stock = (product) => warehouse.value === '001' ? Math.max(0, product.count - 5) : product.count;
+
+function svgElement(tag, attributes, parent) {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  parent.append(element);
+  return element;
+}
+
+function drawAisles() {
+  const group = document.querySelector('#aisles');
+  for (const row of [101, 201]) {
+    const y = aisleY(row);
+    for (let i = 0; i <= 12; i++) {
+      svgElement('rect', { x: 8.9 + i * 7, y: y - 12, width: i === 12 ? 4 : 5.2, height: 24, rx: .4, fill: '#526781' }, group);
+    }
+    for (let i = 0; i < 12; i++) {
+      const aisle = String(row + i);
+      const x = aisleX(aisle);
+      const tag = svgElement('rect', { x: x - 2.6, y: y - 16, width: 5.2, height: 3.2, rx: .5, fill: '#fff', stroke: '#526781', 'stroke-width': .17 }, group);
+      const text = svgElement('text', { x, y: y - 13.65, 'text-anchor': 'middle', 'font-size': 2, 'font-weight': 750, fill: '#14243a' }, group);
+      text.textContent = aisle;
+      aisleLabels.set(aisle, { tag, text });
+    }
+  }
+}
+
+function renderMap() {
+  for (const [aisle, { tag, text }] of aisleLabels) {
+    const active = selected?.aisle === aisle;
+    tag.setAttribute('fill', active ? '#b82233' : '#fff');
+    text.setAttribute('fill', active ? '#fff' : '#14243a');
+  }
+  routeButton.disabled = !selected;
+  routeButton.textContent = routeVisible ? 'Hide route' : 'Start route';
+  routeLine.toggleAttribute('hidden', !routeVisible);
+  pin.toggleAttribute('hidden', !selected);
+  if (!selected) {
+    selection.textContent = 'Select a product to find it on the map.';
+    return;
+  }
+  const x = aisleX(selected.aisle);
+  const y = aisleY(selected.aisle);
+  pin.setAttribute('cx', x);
+  pin.setAttribute('cy', y);
+  for (const line of routeLine.children) line.setAttribute('points', `50,96 50,86 ${x},86 ${x},${y}`);
+  selection.textContent = `${selected.name} · Aisle ${selected.aisle}, bay ${selected.bay}${routeVisible ? ' · Route from entrance shown' : ''}`;
+}
+
+function selectProduct(product) {
+  selected = product;
+  routeVisible = false;
+  for (const row of results.rows) {
+    const active = row.dataset.sku === product.sku;
+    row.classList.toggle('selected', active);
+    row.querySelector('button')?.setAttribute('aria-pressed', String(active));
+  }
+  renderMap();
+}
+
+function renderInventory() {
+  const term = search.value.trim().toLowerCase();
+  const matches = products.filter(({ name, brand, sku, aisle }) =>
+    `${name} ${sku} ${brand} ${aisle}`.toLowerCase().includes(term)
+  );
+  if (selected && !matches.includes(selected)) {
+    selected = undefined;
+    routeVisible = false;
+  }
+  results.replaceChildren();
+  for (const product of matches) {
+    const row = results.insertRow();
+    row.dataset.sku = product.sku;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = product.name;
+    button.setAttribute('aria-pressed', String(product === selected));
+    button.addEventListener('click', () => selectProduct(product));
+    row.classList.toggle('selected', product === selected);
+    row.insertCell().append(button);
+    const count = stock(product);
+    const stockCell = row.insertCell();
+    stockCell.textContent = count ? `${count} units` : 'Out of stock';
+    stockCell.className = count ? 'stock' : 'stock empty';
+    row.insertCell().textContent = product.aisle;
+    row.insertCell().textContent = product.bay;
+  }
+  resultCount.textContent = matches.length ? `${matches.length} ${matches.length === 1 ? 'product' : 'products'}` : 'No products match your search.';
+  renderMap();
+}
+
+search.addEventListener('input', renderInventory);
+warehouse.addEventListener('change', renderInventory);
+routeButton.addEventListener('click', () => {
+  routeVisible = !routeVisible;
+  renderMap();
+});
+drawAisles();
+renderInventory();
+</script>
+</body>
+</html>
